@@ -121,7 +121,7 @@ The main settings are constants at the top of `pdf_qa.py`:
 |---|---:|---|
 | `INDEX_DIR` | `my_pdfs` | Generated index location |
 | `EMBED_MODEL` | `all-MiniLM-L6-v2` | Local sentence embedding model |
-| `LLM_MODEL` | `gemini-3.8-flash` | Gemini model used for answers |
+| `LLM_MODEL` | `gemini-3.5-flash-lite` | Primary Gemini model used for answers |
 | `CHUNK_WORDS` | `250` | Words per text chunk |
 | `OVERLAP_WORDS` | `50` | Overlap between consecutive chunks |
 | `TOP_K` | `5` | Number of chunks supplied to the answer step |

@@ -25,11 +25,11 @@ from dotenv import load_dotenv
 from pypdf import PdfReader
 from sentence_transformers import SentenceTransformer
 
-load_dotenv(Path(__file__).with_name(".env"))   # picks up GEMINI_API_KEY from .env
+load_dotenv(Path(__file__).with_name(".env"))
 
 INDEX_DIR = Path("my_pdfs")
-EMBED_MODEL = "all-MiniLM-L6-v2"      # small, fast, runs locally on CPU
-LLM_MODEL = "gemini-3.8-flash"        # change if you like (e.g. gemini-flash-latest)
+EMBED_MODEL = "all-MiniLM-L6-v2"
+LLM_MODEL = "gemini-3.5-flash-lite"
 CHUNK_WORDS = 250
 OVERLAP_WORDS = 50
 TOP_K = 5
@@ -40,11 +40,13 @@ _embedder = None
 def embedder():
     global _embedder
     if _embedder is None:
-        _embedder = SentenceTransformer(EMBED_MODEL)
+        try:
+            _embedder = SentenceTransformer(EMBED_MODEL, local_files_only=True)
+        except OSError:
+            _embedder = SentenceTransformer(EMBED_MODEL)
     return _embedder
 
 
-# ---------- 1. Read PDFs ----------
 def collect_pdfs(paths):
     files = []
     for p in map(Path, paths):
@@ -65,7 +67,6 @@ def extract_pages(pdf_path):
             yield i, text
 
 
-# ---------- 2. Chunk ----------
 def chunk_text(text, size=CHUNK_WORDS, overlap=OVERLAP_WORDS):
     words = text.split()
     step = max(size - overlap, 1)
@@ -77,7 +78,6 @@ def chunk_text(text, size=CHUNK_WORDS, overlap=OVERLAP_WORDS):
             break
 
 
-# ---------- 3. Build index ----------
 def ingest(paths):
     pdfs = collect_pdfs(paths)
     if not pdfs:
@@ -109,7 +109,6 @@ def ingest(paths):
     print(f"Done. Indexed {len(pdfs)} PDF(s), {len(chunks)} chunks -> {INDEX_DIR}/")
 
 
-# ---------- 4. Retrieve ----------
 def load_index():
     if not (INDEX_DIR / "vectors.npy").exists():
         sys.exit("No index found. Run: python pdf_qa.py ingest <pdfs>")
@@ -120,24 +119,29 @@ def load_index():
 
 def retrieve(question, vectors, chunks, k=TOP_K):
     q = embedder().encode([question], normalize_embeddings=True)[0]
-    scores = vectors @ q                      # cosine similarity (vectors are normalized)
+    scores = vectors @ q
     top = np.argsort(scores)[::-1][:k]
     return [(chunks[i], float(scores[i])) for i in top]
 
 
-# ---------- 5. Answer ----------
 def answer(question, hits):
+    return "".join(answer_stream(question, hits))
+
+
+def answer_stream(question, hits):
     context = "\n\n".join(
         f"[{h['source']} p.{h['page']}]\n{h['text']}" for h, _ in hits
     )
 
     api_key = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
     if not api_key:
-        return "(No GEMINI_API_KEY set - showing top matching passages)\n\n" + context
+        yield "(No GEMINI_API_KEY set - showing top matching passages)\n\n" + context
+        return
 
     from google import genai
+    from google.genai import errors, types
+    from httpx import TimeoutException
 
-    client = genai.Client(api_key=api_key)
     prompt = (
     "You are my personal SDE interview coach, technical mentor, and strategic communication advisor. "
     "Your goal is to help me become a technically strong, confident, memorable, and highly desirable engineering candidate.\n\n"
@@ -269,8 +273,26 @@ def answer(question, hits):
     "Answer according to the instructions above. "
     "Prioritize the exact question I asked, and do not include irrelevant sections."
 )
-    resp = client.models.generate_content(model=LLM_MODEL, contents=prompt)
-    return resp.text
+    options = types.HttpOptions(timeout=12000, retry_options=types.HttpRetryOptions(attempts=1))
+    with genai.Client(api_key=api_key, http_options=options) as client:
+        for model in (LLM_MODEL, "gemini-3.8-flash"):
+            started = False
+            try:
+                for chunk in client.models.generate_content_stream(model=model, contents=prompt):
+                    if chunk.text:
+                        started = True
+                        yield chunk.text
+                if started:
+                    return
+            except errors.ServerError as exc:
+                if exc.code not in {503, 504}:
+                    raise
+            except TimeoutException:
+                pass
+            if started:
+                yield "\n[Gemini stopped before completing this answer.]"
+                return
+    yield "Gemini is temporarily unavailable. Showing matching PDF passages.\n\n" + context
 
 
 def chat():
@@ -282,8 +304,12 @@ def chat():
             break
         if not q:
             continue
+        print("Searching your PDFs ...", flush=True)
         hits = retrieve(q, vectors, chunks)
-        print("\nAnswer:\n" + answer(q, hits) + "\n")
+        print("\nAnswer:", flush=True)
+        for piece in answer_stream(q, hits):
+            print(piece, end="", flush=True)
+        print("\n")
 
 
 if __name__ == "__main__":
