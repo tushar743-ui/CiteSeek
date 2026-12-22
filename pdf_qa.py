@@ -84,6 +84,18 @@ def ingest(paths):
         print("No PDFs found.")
         return
 
+    result = build_index(pdfs)
+    if result is None:
+        print("No extractable text found (scanned PDFs need OCR, e.g. pytesseract).")
+        return
+    vectors, chunks = result
+    INDEX_DIR.mkdir(exist_ok=True)
+    np.save(INDEX_DIR / "vectors.npy", vectors)
+    (INDEX_DIR / "chunks.json").write_text(json.dumps(chunks), encoding="utf-8")
+    print(f"Done. Indexed {len(pdfs)} PDF(s), {len(chunks)} chunks -> {INDEX_DIR}/")
+
+
+def build_index(pdfs):
     chunks = []
     for pdf in pdfs:
         print(f"Reading {pdf.name} ...")
@@ -92,7 +104,6 @@ def ingest(paths):
                 chunks.append({"source": pdf.name, "page": page_no, "text": piece})
 
     if not chunks:
-        print("No extractable text found (scanned PDFs need OCR, e.g. pytesseract).")
         return
 
     print(f"Embedding {len(chunks)} chunks ...")
@@ -103,10 +114,7 @@ def ingest(paths):
         normalize_embeddings=True,
     )
 
-    INDEX_DIR.mkdir(exist_ok=True)
-    np.save(INDEX_DIR / "vectors.npy", vectors)
-    (INDEX_DIR / "chunks.json").write_text(json.dumps(chunks), encoding="utf-8")
-    print(f"Done. Indexed {len(pdfs)} PDF(s), {len(chunks)} chunks -> {INDEX_DIR}/")
+    return vectors, chunks
 
 
 def load_index():

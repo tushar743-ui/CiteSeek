@@ -134,3 +134,17 @@ The main settings are constants at the top of `pdf_qa.py`:
 - Re-running ingestion rebuilds the complete index from the supplied PDFs.
 
 
+## Web interface and Vercel
+
+Set the Vercel project root to `web` and use the Vite preset. The build command is `npm run build` and the output directory is `dist`. Add `GEMINI_API_KEY` to the server environment before deploying. Optionally set `GEMINI_MODEL` to a PDF-capable Gemini model available to your key.
+
+The Upload PDF button sends one document (up to 3 MiB) to the Gemini Files API. Questions reuse that file and answers stream back into the page. Refreshing the page clears the selection and answer history. The web app runs on Vercel Node.js Functions independently of the Python CLI and local PDF index.
+
+For local development, put the key in the repository-root `.env`, then run:
+
+```powershell
+npm.cmd --prefix web ci
+npm.cmd --prefix web run dev
+```
+
+Open the local address printed by Vite.

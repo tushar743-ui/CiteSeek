@@ -1,0 +1,1 @@
+{"framework":"vite","functions":{"api/ask.js":{"maxDuration":60},"api/upload.js":{"maxDuration":60}}}

@@ -1,1 +1,13 @@
 .env
+.venv/
+__pycache__/
+*.py[cod]
+web/node_modules/
+web/dist/
+.web-library/
+my_pdfs/*.pdf
+my_pdfs/vectors.npy
+my_pdfs/chunks.json
+.vercel/
+.env.local
+.env.*.local
